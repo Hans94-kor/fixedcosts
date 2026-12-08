@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>고정지출 알리미</title>
+<meta name="theme-color" content="#4fb3e8">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="고정지출">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 친근하지만 깔끔한 개인 가계 도구
+   IDEA: 한 달짜리 결제 달력 띠 + 영수증 같은 목록
+   PICTURE: 이번 달 합계를 크게, 그 아래 1~31일 띠에 결제일 점
+   COLOUR and TYPE: 하늘색 한 면, 잉크 네이비, 주황은 '곧 나갈 돈'에만 / Outfit + Noto Sans KR
+   LAYOUT: 위 색띠(합계·다음 결제·달력), 아래 목록과 추가 폼 */
+:root{color-scheme:light dark;--sky:light-dark(#4fb3e8,#123352);--bg:light-dark(#ffffff,#0b1726);--card:light-dark(#f3f8fc,#13243a);--ink:light-dark(#10223a,#e8f1f8);--quiet:light-dark(#4d6178,#9db2c6);--line:light-dark(#d7e4ee,#24405e);--hot:#ff7a1a;--onsky:light-dark(#10223a,#e8f1f8)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+body[data-mode=light]{color-scheme:light}body[data-mode=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+.num{font-family:Outfit,"Noto Sans KR",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.wrap{max-width:880px;margin:0 auto;padding:0 max(5vw,16px)}
+button,input,select{font:inherit;font-size:16px}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- ① 위쪽 색띠: 이번 달 합계, 다음 결제, 달력 띠 -->
+<style>
+.hero{background:var(--sky);color:var(--onsky);padding:28px 0 26px}
+.hero h1{font:700 15px/1.3 "Noto Sans KR",sans-serif;margin:0;opacity:.85}
+.headrow{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0 0 14px}
+.themebtn{display:flex;align-items:center;gap:6px;border:1.5px solid currentColor;background:transparent;color:var(--onsky);border-radius:99px;padding:6px 14px 6px 10px;min-height:40px;font-size:14px;font-weight:500;cursor:pointer}
+.themebtn svg{width:18px;height:18px}
+.top{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px;align-items:end}
+.total{font-size:clamp(40px,9vw,64px);font-weight:700;line-height:1.05}
+.sub{margin-top:6px;font-size:15px;opacity:.85}
+.next{background:var(--bg);color:var(--ink);border-radius:14px;padding:14px 16px}
+.next small{display:block;font-size:13px;color:var(--quiet)}
+.next b{display:block;font-size:19px;margin:2px 0}
+.nextrow{display:flex;gap:12px;align-items:center}
+.dday{color:var(--hot);font-weight:700}
+.strip{display:grid;grid-template-columns:repeat(var(--days),minmax(0,1fr));gap:3px;margin-top:22px}
+.d{position:relative;height:38px;border-radius:6px;background:color-mix(in srgb,var(--bg) 55%,transparent);font-size:11px;text-align:center;padding-top:3px}
+.d.today{outline:2px solid var(--onsky)}
+.d.past{opacity:.45}
+.d i.free{background:var(--bg);border:2.5px solid var(--c)}
+.d i{position:absolute;left:50%;bottom:5px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--c,var(--onsky));border:1.5px solid var(--bg)}
+.d.soon i:not(.free){box-shadow:0 0 0 2px var(--hot)}
+.d i[data-n]::after{content:attr(data-n);position:absolute;left:8px;top:-7px;font:700 9px Outfit,sans-serif;font-style:normal}
+.legend{font-size:13px;margin-top:8px;opacity:.85}
+@media(max-width:600px){.top{grid-template-columns:1fr}.strip{gap:2px}.d{height:30px;font-size:0}.d.today,.d:nth-child(5n+1){font-size:9px}}
+</style>
+<header class="hero">
+  <div class="wrap">
+    <div class="headrow"><h1 id="monthTitle">이번 달 고정지출</h1>
+      <button type="button" class="themebtn" id="themeBtn" aria-label="화면 모드 바꾸기"></button></div>
+    <div class="top">
+      <div>
+        <div class="total num" id="total">₩0</div>
+        <div class="sub" id="sub">구독을 추가하면 여기에 합계가 나와요</div>
+      </div>
+      <div class="next" id="next"><small>다음 결제</small><b>아직 없어요</b><span>아래에서 추가해 보세요</span></div>
+    </div>
+    <div class="strip" id="strip" aria-label="이번 달 결제일 달력"></div>
+    <div class="legend">점 = 결제일 (구독 색깔) &nbsp;·&nbsp; <span style="color:var(--hot)">◯</span> 주황 테두리 = 7일 안에 나갈 돈</div>
+  </div>
+</header>
+
+<!-- ② 목록: 다음 결제일이 가까운 순서 -->
+<style>
+main{padding:24px 0 40px}
+h2{font:700 20px/1.3 "Noto Sans KR",sans-serif;margin:0 0 12px}
+.list{list-style:none;margin:0 0 28px;padding:0;border-top:1px solid var(--line)}
+.item{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.ico{width:52px;height:52px;border-radius:14px;display:grid;place-items:center;color:#fff;background:var(--c,#4d6178);box-shadow:inset 0 -3px 0 rgba(0,0,0,.18)}
+.ico svg{width:26px;height:26px}
+.ico.sm{width:40px;height:40px;border-radius:11px}.ico.sm svg{width:21px;height:21px}
+.item.soon .meta b{color:var(--hot)}.meta b{white-space:nowrap}
+.name{font-weight:700;overflow-wrap:anywhere}.meta{font-size:14px;color:var(--quiet)}
+.right{text-align:right}.amt{font-size:18px;font-weight:700}
+.acts button{border:0;background:none;color:var(--quiet);font-size:14px;padding:10px 6px;min-height:44px;cursor:pointer;text-decoration:underline}
+.cards{display:grid;gap:10px;margin:0 0 30px}
+.crow{background:var(--card);border-radius:14px;padding:14px 16px}
+.chead{display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap}
+.chead b{font-size:17px;overflow-wrap:anywhere}.chead .num{font-size:20px;font-weight:700}
+.bar{height:8px;border-radius:99px;background:var(--line);margin:10px 0 8px;overflow:hidden}
+.bar span{display:block;height:100%;background:var(--ink);border-radius:99px}
+.cfoot{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:14px;color:var(--quiet)}
+.cfoot strong{color:var(--hot)}
+.free-tag{display:inline-block;background:#2fa36b;color:#fff;font-size:13px;font-weight:700;padding:2px 9px;border-radius:99px}
+.was{font-size:13px;color:var(--quiet);text-decoration:line-through}
+.note{font-size:13px;color:var(--quiet);margin-top:2px;overflow-wrap:anywhere}
+.item.free .note{color:#2fa36b}
+.chk{display:flex;gap:10px;align-items:center;min-height:44px;color:var(--ink);font-size:15px;cursor:pointer;margin:0}
+.chk input{width:22px;height:22px;min-height:0;accent-color:#2fa36b}
+.empty{padding:22px;border:1px dashed var(--line);border-radius:12px;color:var(--quiet);margin-bottom:28px}
+</style>
+<main class="wrap">
+  <div id="cardSec" hidden>
+    <h2 id="cardTitle">카드별 이번 달 결제</h2>
+    <div class="cards" id="cards"></div>
+  </div>
+  <h2>내 구독 목록</h2>
+  <ul class="list" id="list"></ul>
+  <div class="empty" id="empty">아직 등록한 게 없어요. 아래에서 넷플릭스 같은 구독을 하나 추가해 보세요.</div>
+
+<!-- ③ 추가/수정 폼 -->
+<style>
+.form{background:var(--card);border-radius:16px;padding:18px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+.chips button{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:99px;padding:8px 12px;min-height:40px;font-size:14px;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+label{display:block;font-size:14px;color:var(--quiet);margin-bottom:4px}
+input,select{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);min-height:44px}
+.full{grid-column:1/-1}
+.pick{display:flex;flex-wrap:wrap;gap:8px}
+.cat{display:flex;flex-direction:column;align-items:center;gap:4px;border:2px solid transparent;background:none;color:var(--ink);font-size:12px;padding:4px;border-radius:14px;cursor:pointer;min-width:58px}
+.cat[aria-pressed=true]{border-color:var(--ink)}
+.pal{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:6px;max-width:420px}
+.sw{aspect-ratio:1;width:100%;border-radius:50%;border:2.5px solid var(--bg);box-shadow:0 0 0 1px var(--line);cursor:pointer;background:var(--c);padding:0}
+.sw[aria-pressed=true]{box-shadow:0 0 0 3px var(--ink)}
+.custom{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:14px;color:var(--quiet)}
+.custom input{width:52px;height:36px;padding:2px;min-height:0;border-radius:8px;cursor:pointer}
+.btns{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.primary{background:var(--ink);color:var(--bg);border:0;border-radius:10px;padding:12px 20px;min-height:44px;font-weight:700;cursor:pointer}
+.ghost{background:none;border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:12px 16px;min-height:44px;cursor:pointer}
+.err{color:#d6452b;font-size:14px;margin-top:8px;min-height:1em}
+.status{font-size:13px;color:var(--quiet);margin-top:18px}
+.backup{margin-top:28px;border:1px solid var(--line);border-radius:14px;padding:4px 16px}
+.backup summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+.backup p{font-size:14px;color:var(--quiet);margin:4px 0 10px}
+.backup textarea{width:100%;font:13px/1.4 monospace;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);resize:vertical}
+.bkmsg{font-size:14px;min-height:1.2em;margin:8px 0 12px;color:var(--ink)}
+.upl{position:relative;overflow:hidden;display:inline-flex;align-items:center}.upl input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:12px;display:none;gap:12px;align-items:center;font-size:15px;z-index:5}
+.toast button{background:none;border:0;color:var(--hot);font-weight:700;min-height:40px;cursor:pointer}
+@media(max-width:600px){.grid{grid-template-columns:1fr}}
+</style>
+  <form class="form" id="form" autocomplete="off">
+    <h2 id="formTitle">구독 추가</h2>
+    <div class="chips" id="chips" aria-label="자주 쓰는 이름 빠르게 넣기"></div>
+    <div class="grid">
+      <div class="full"><label for="fName">이름</label><input id="fName" placeholder="예: 넷플릭스" maxlength="30"></div>
+      <div class="full"><label id="catLbl">종류 (아이콘)</label><div class="pick" id="cats" role="group" aria-labelledby="catLbl"></div></div>
+      <div class="full"><label id="colLbl">색깔</label><div class="pal" id="colors" role="group" aria-labelledby="colLbl"></div>
+        <label class="custom">원하는 색이 없으면 직접 고르기 <input type="color" id="fColor"></label></div>
+      <div><label for="fAmt">금액 (원)</label><input id="fAmt" inputmode="numeric" placeholder="예: 13,500"></div>
+      <div><label for="fCycle">주기</label><select id="fCycle"><option value="m">매월</option><option value="y">매년</option></select></div>
+      <div id="monthBox" hidden><label for="fMonth">결제 월</label><select id="fMonth"></select></div>
+      <div><label for="fDay">결제일</label><select id="fDay"></select></div>
+      <div class="full"><label for="fCard">결제 카드</label><input id="fCard" list="cardList" placeholder="예: 신한 체크카드" maxlength="20"><datalist id="cardList"></datalist></div>
+      <div class="full"><label class="chk"><input type="checkbox" id="fFree"> 지금은 무료로 쓰는 중 (카드 실적, 멤버십 혜택, 무료체험 등)</label></div>
+      <div class="full"><label for="fNote">메모 (선택)</label><input id="fNote" placeholder="예: 현대카드 월 30만원 실적 채우면 무료" maxlength="40"></div>
+    </div>
+    <div class="err" id="err"></div>
+    <div class="btns"><button class="primary" id="saveBtn" type="submit">추가하기</button><button class="ghost" id="cancelBtn" type="button" hidden>취소</button></div>
+  </form>
+  <details class="backup" id="backup">
+    <summary>백업 · 다른 기기로 옮기기</summary>
+    <p>목록 전체를 글자로 복사해 두면, 다른 기기의 이 앱에 붙여넣어 그대로 옮길 수 있어요.</p>
+    <div class="btns"><button type="button" class="ghost" id="bkCopy">백업 복사하기</button><button type="button" class="ghost" id="bkFile" hidden>백업 파일로 저장</button></div>
+    <p style="margin-top:16px"><label for="bkText">복사해 둔 백업 붙여넣기</label></p>
+    <textarea id="bkText" rows="3" placeholder="여기에 백업을 붙여넣고 '불러오기'를 누르세요"></textarea>
+    <div class="btns"><button type="button" class="primary" id="bkLoad">불러오기</button><span class="ghost upl">파일에서 불러오기<input type="file" id="bkFileIn" accept=".json,.txt,application/json,text/plain" aria-label="백업 파일 고르기"></span></div>
+    <div class="bkmsg" id="bkMsg" role="status"></div>
+  </details>
+  <p class="status" id="status">불러오는 중…</p>
+</main>
+<div class="toast" id="toast" role="status"><span id="toastMsg"></span><button id="undoBtn" type="button">되돌리기</button></div>
+
+<script>
+{
+// ── 1. 데이터: 구독 하나 = { id, name, amount, cycle('m' 매월 / 'y' 매년), month, day }
+let items = [];
+let editingId = null;     // 수정 중인 구독의 id (없으면 새로 추가)
+let undoFn = null;        // 되돌리기 버튼이 할 일
+const $ = id => document.getElementById(id);
+const won = n => '₩' + Math.round(n).toLocaleString('ko-KR');
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// ── 1-1. 아이콘과 색깔: 종류마다 직접 그린 SVG 아이콘 (선 몇 개로 만든 그림)
+const CATS = {
+  video: { label: '영상', svg: '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M10 8.5v5l4-2.5z" fill="currentColor"/><path d="M8 20h8"/>' },
+  music: { label: '음악', svg: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>' },
+  phone: { label: '통신', svg: '<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>' },
+  member:{ label: '멤버십', svg: '<path d="M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4z"/><path d="M14.5 7.5v1.5M14.5 11.25v1.5M14.5 15v1.5"/>' },
+  shop:  { label: '쇼핑', svg: '<path d="M5 8h14l-1 12H6z"/><path d="M9 8a3 3 0 0 1 6 0"/>' },
+  cloud: { label: '앱·클라우드', svg: '<path d="M7 18a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 17 9a4.5 4.5 0 0 1 .5 9z"/>' },
+  etc:   { label: '기타', svg: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18M7 15h3"/>' }
+};
+// 9가지 계열(빨강~회색)마다 연한색·기본색·진한색 → 같은 종류끼리 비슷한 색으로 맞추기 좋게
+const FAMILIES = [
+  ['#f07a7a', '#e5484d', '#b4232a'], ['#ffa45c', '#ff7a1a', '#c4560a'], ['#f5c84c', '#e0a800', '#a87a00'],
+  ['#5cc98f', '#2fa36b', '#1d6b45'], ['#4cc4c4', '#1a9e9e', '#0f6b6b'], ['#6cb6f0', '#1f8fd6', '#135f99'],
+  ['#8b8bf0', '#5b5bd6', '#3a3aa0'], ['#e57bc4', '#c2409a', '#8a2470'], ['#9aa8b8', '#4d6178', '#222f3e']
+];
+const COLORS = [0, 1, 2].flatMap(row => FAMILIES.map(f => f[row]));   // 줄마다 연한색, 기본색, 진한색
+const okColor = c => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
+const colorOf = c => okColor(c) ? c : '#4d6178';
+const icon = (it, sm) => `<div class="ico${sm ? ' sm' : ''}" style="--c:${colorOf(it.color)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${(CATS[it.cat] || CATS.etc).svg}</svg></div>`;
+// 이름을 보고 종류를 짐작 (직접 고르면 그게 우선)
+function guessCat(name) {
+  if (/넷플릭스|티빙|디즈니|웨이브|왓챠|유튜브|쿠팡플레이|라프텔/.test(name)) return 'video';
+  if (/멜론|지니|스포티파이|벅스|플로|애플뮤직|바이브/.test(name)) return 'music';
+  if (/통신|휴대폰|인터넷|알뜰폰|SKT|KT|LG/i.test(name)) return 'phone';
+  if (/멤버십|멤버쉽|와우|배민클럽|요기패스|컬리멤버스|스마일클럽|유니버스클럽|토스프라임/.test(name)) return 'member';
+  if (/쿠팡|네이버|배민|요기요|마켓|컬리/.test(name)) return 'shop';
+  if (/클라우드|드라이브|아이클라우드|icloud|chatgpt|claude|노션|오피스/i.test(name)) return 'cloud';
+  return 'etc';
+}
+const DEFAULT_COLOR = { video: '#e5484d', music: '#2fa36b', phone: '#1f8fd6', member: '#c2409a', shop: '#ff7a1a', cloud: '#5b5bd6', etc: '#4d6178' };
+// 예전 버전에서 저장한 구독엔 종류·색깔이 없으니 채워주기
+const fill = list => list.map(it => {
+  if (it.cat === 'shop' && it.color === DEFAULT_COLOR.shop && guessCat(it.name) === 'member') it = { ...it, cat: 'member', color: DEFAULT_COLOR.member };
+  return { ...it, cat: it.cat || guessCat(it.name), color: it.color || DEFAULT_COLOR[it.cat || guessCat(it.name)] };
+});
+
+// ── 2. 날짜 계산: "다음 결제일"을 구하는 핵심 함수
+const today = new Date(); today.setHours(0,0,0,0);
+const lastDay = (y, m) => new Date(y, m + 1, 0).getDate();           // 그 달의 마지막 날 (30일, 31일…)
+const dateOn = (y, m, d) => new Date(y, m, Math.min(d, lastDay(y, m))); // 31일 결제인데 30일까지인 달이면 30일로
+function nextPay(it) {
+  const y = today.getFullYear(), m = today.getMonth();
+  if (it.cycle === 'y') {
+    let d = dateOn(y, it.month - 1, it.day);
+    return d >= today ? d : dateOn(y + 1, it.month - 1, it.day);
+  }
+  let d = dateOn(y, m, it.day);
+  return d >= today ? d : dateOn(y, m + 1, it.day);
+}
+const daysLeft = d => Math.round((d - today) / 86400000);
+const paysThisMonth = it => it.cycle === 'm' || it.month - 1 === today.getMonth();
+
+// ── 3. 화면 그리기: 데이터가 바뀔 때마다 render()를 다시 부름
+function render() {
+  const y = today.getFullYear(), m = today.getMonth(), nDays = lastDay(y, m);
+  $('monthTitle').textContent = `${m + 1}월 고정지출`;
+  const paid = items.filter(it => !it.free);   // 무료(혜택)인 건 합계에서 뺌
+  const monthTotal = paid.filter(paysThisMonth).reduce((s, it) => s + it.amount, 0);
+  const saving = items.filter(it => it.free && it.cycle === 'm').reduce((s, it) => s + it.amount, 0);
+  const yearTotal = paid.reduce((s, it) => s + (it.cycle === 'm' ? it.amount * 12 : it.amount), 0);
+  $('total').textContent = won(monthTotal);
+  $('sub').textContent = items.length ? `${items.length}개 구독 · 1년이면 ${won(yearTotal)} · 한 달 평균 ${won(yearTotal / 12)}${saving ? ` · 혜택으로 매달 ${won(saving)} 아끼는 중` : ''}` : '구독을 추가하면 여기에 합계가 나와요';
+
+  const sorted = items.map(it => ({ it, when: nextPay(it) })).sort((a, b) => a.when - b.when);
+
+  // 다음 결제 카드
+  const n = sorted.find(x => !x.it.free);   // 다음 결제는 실제로 돈이 나가는 것만
+  $('next').innerHTML = n
+    ? `<small>다음 결제</small><div class="nextrow">${icon(n.it, true)}<div><b>${esc(n.it.name)}</b><span class="num">${won(n.it.amount)}</span> · <span class="dday">${daysLeft(n.when) === 0 ? '오늘' : 'D-' + daysLeft(n.when)}</span> <span>(${n.when.getMonth() + 1}/${n.when.getDate()})</span></div></div>`
+    : '<small>다음 결제</small><b>아직 없어요</b><span>아래에서 추가해 보세요</span>';
+
+  // 1~말일 달력 띠
+  const byDay = {};
+  items.filter(paysThisMonth).forEach(it => { const d = Math.min(it.day, nDays); (byDay[d] = byDay[d] || []).push(it); });
+  $('strip').style.setProperty('--days', nDays);
+  let html = '';
+  for (let d = 1; d <= nDays; d++) {
+    const list = byDay[d], left = d - today.getDate();
+    const cls = ['d', d === today.getDate() && 'today', left < 0 && 'past', list && left >= 0 && left <= 7 && 'soon'].filter(Boolean).join(' ');
+    const tip = list ? list.map(it => `${it.name} ${it.free ? '무료' : won(it.amount)}`).join(', ') : '';
+    const dot = list ? `<i class="${list.every(x => x.free) ? 'free' : ''}" style="--c:${colorOf(list[0].color)}" ${list.length > 1 ? `data-n="${list.length}"` : ''}></i>` : '';
+    html += `<div class="${cls}" title="${esc(tip)}">${d}${dot}</div>`;
+  }
+  $('strip').innerHTML = html;
+
+  // 카드별 합계: 이번 달에 그 카드(연결된 계좌)에서 얼마가 나가는지
+  const cards = {};
+  paid.filter(paysThisMonth).forEach(it => {
+    const k = it.card || '카드 미지정';
+    const c = cards[k] = cards[k] || { total: 0, left: 0, count: 0 };
+    c.total += it.amount; c.count++;
+    if (dateOn(y, m, it.day) >= today) c.left += it.amount;   // 아직 안 빠져나간 돈
+  });
+  const cardRows = Object.entries(cards).sort((a, b) => b[1].total - a[1].total);
+  const maxCard = cardRows.length ? cardRows[0][1].total : 1;
+  $('cardSec').hidden = cardRows.length === 0;
+  $('cardTitle').textContent = `카드별 ${m + 1}월 결제`;
+  $('cards').innerHTML = cardRows.map(([name, c]) => `<div class="crow">
+      <div class="chead"><b>${esc(name)}</b><span class="num">${won(c.total)}</span></div>
+      <div class="bar"><span style="width:${Math.round(c.total / maxCard * 100)}%"></span></div>
+      <div class="cfoot"><span>${c.count}건</span><span>${c.left ? `아직 남은 결제 <strong class="num">${won(c.left)}</strong>` : '이번 달 결제 끝'}</span></div>
+    </div>`).join('');
+
+  // 카드 이름 자동완성 목록
+  const usedCards = [...new Set(items.map(it => it.card).filter(Boolean))];
+  $('cardList').innerHTML = usedCards.map(c => `<option value="${esc(c)}"></option>`).join('');
+
+  // 목록
+  $('empty').hidden = items.length > 0;
+  $('list').innerHTML = sorted.map(({ it, when }) => {
+    const left = daysLeft(when);
+    return `<li class="item ${it.free ? 'free' : left <= 7 ? 'soon' : ''}">
+      ${icon(it)}
+      <div><div class="name">${esc(it.name)}</div><div class="meta">${it.cycle === 'm' ? `매월 ${it.day}일` : `매년 ${it.month}월 ${it.day}일`}${it.card ? ` · ${esc(it.card)}` : ''} · <b>${left === 0 ? '오늘 결제' : `${when.getMonth() + 1}/${when.getDate()} (${left}일 남음)`}</b></div>${it.note ? `<div class="note">${esc(it.note)}</div>` : ''}</div>
+      <div class="right">${it.free ? `<span class="free-tag">무료</span>${it.amount ? `<div class="was num">${won(it.amount)}</div>` : ''}` : `<div class="amt num">${won(it.amount)}</div>`}<div class="acts"><button type="button" data-edit="${it.id}">수정</button><button type="button" data-del="${it.id}">삭제</button></div></div>
+    </li>`;
+  }).join('');
+}
+
+// ── 4. 폼: 추가 / 수정
+const QUICK = ['넷플릭스', '유튜브 프리미엄', '티빙', '네이버 멤버십', '쿠팡 와우', '디즈니+', '웨이브', '멜론', '통신비'];
+$('chips').innerHTML = QUICK.map(q => `<button type="button">${q}</button>`).join('');
+$('chips').onclick = e => { if (e.target.tagName === 'BUTTON') { $('fName').value = e.target.textContent; autoPick(); $('fAmt').focus(); } };
+
+// 종류·색깔 고르는 버튼
+let pickCat = 'etc', pickColor = DEFAULT_COLOR.etc, touched = false; // touched: 직접 골랐는지
+function drawPickers() {
+  $('cats').innerHTML = Object.entries(CATS).map(([k, c]) =>
+    `<button type="button" class="cat" data-cat="${k}" aria-pressed="${k === pickCat}">${icon({ cat: k, color: pickColor }, true)}${c.label}</button>`).join('');
+  $('colors').innerHTML = COLORS.map(c =>
+    `<button type="button" class="sw" style="--c:${c}" data-color="${c}" aria-pressed="${c === pickColor}" aria-label="색 ${c}"></button>`).join('');
+  $('fColor').value = colorOf(pickColor);
+}
+function autoPick() { // 이름을 적으면 종류·색깔을 알아서 골라줌 (직접 고른 뒤엔 건드리지 않음)
+  if (touched) return;
+  pickCat = guessCat($('fName').value); pickColor = DEFAULT_COLOR[pickCat]; drawPickers();
+}
+$('fName').addEventListener('input', autoPick);
+$('cats').onclick = e => { const b = e.target.closest('[data-cat]'); if (b) { pickCat = b.dataset.cat; touched = true; drawPickers(); } };
+$('colors').onclick = e => { const b = e.target.closest('[data-color]'); if (b) { pickColor = b.dataset.color; touched = true; drawPickers(); } };
+$('fColor').oninput = () => { pickColor = $('fColor').value; touched = true; drawPickers(); };
+drawPickers();
+$('fDay').innerHTML = Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}">${i + 1}일${i === 30 ? ' (말일)' : ''}</option>`).join('');
+$('fMonth').innerHTML = Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">${i + 1}월</option>`).join('');
+$('fDay').value = today.getDate();
+$('fMonth').value = today.getMonth() + 1;
+$('fCycle').onchange = () => { $('monthBox').hidden = $('fCycle').value !== 'y'; };
+$('fAmt').oninput = () => { const v = $('fAmt').value.replace(/[^\d]/g, ''); $('fAmt').value = v ? Number(v).toLocaleString('ko-KR') : ''; };
+
+function resetForm() {
+  editingId = null; $('form').reset(); $('fDay').value = today.getDate(); $('fMonth').value = today.getMonth() + 1;
+  $('monthBox').hidden = true; $('formTitle').textContent = '구독 추가'; $('saveBtn').textContent = '추가하기';
+  $('cancelBtn').hidden = true; $('err').textContent = '';
+  pickCat = 'etc'; pickColor = DEFAULT_COLOR.etc; touched = false; drawPickers();
+  $('fCard').value = lastCard();   // 보통 같은 카드를 쓰니까 마지막에 쓴 카드를 미리 채워둠
+}
+const lastCard = () => { for (let i = items.length - 1; i >= 0; i--) if (items[i].card) return items[i].card; return ''; };
+$('cancelBtn').onclick = resetForm;
+
+$('form').onsubmit = e => {
+  e.preventDefault();
+  const name = $('fName').value.trim(), amount = Number($('fAmt').value.replace(/[^\d]/g, ''));
+  if (!name) return $('err').textContent = '이름을 적어주세요.';
+  const free = $('fFree').checked;
+  if (!amount && !free) return $('err').textContent = '금액을 적어주세요. (무료면 아래 \'무료\'에 체크하세요)';
+  const data = { name, amount, cycle: $('fCycle').value, month: Number($('fMonth').value), day: Number($('fDay').value), cat: pickCat, color: pickColor, card: $('fCard').value.trim(), free, note: $('fNote').value.trim() };
+  if (editingId) items = items.map(it => it.id === editingId ? { ...it, ...data } : it);
+  else items.push({ id: Date.now().toString(36), ...data });
+  resetForm(); render(); save();
+};
+
+$('list').onclick = e => {
+  const ed = e.target.dataset.edit, del = e.target.dataset.del;
+  if (ed) {
+    const it = items.find(x => x.id === ed); editingId = ed;
+    $('fName').value = it.name; $('fAmt').value = it.amount.toLocaleString('ko-KR'); $('fCycle').value = it.cycle;
+    $('fMonth').value = it.month; $('fDay').value = it.day; $('monthBox').hidden = it.cycle !== 'y';
+    pickCat = it.cat; pickColor = it.color; touched = true; drawPickers(); $('fCard').value = it.card || ''; $('fFree').checked = !!it.free; $('fNote').value = it.note || '';
+    $('formTitle').textContent = `'${it.name}' 수정`; $('saveBtn').textContent = '수정 저장'; $('cancelBtn').hidden = false;
+    $('form').scrollIntoView({ behavior: 'smooth' });
+  }
+  if (del) {
+    const gone = items.find(x => x.id === del); items = items.filter(x => x.id !== del);
+    render(); save(); showToast(`'${gone.name}' 삭제했어요`, () => { items.push(gone); render(); save(); });
+  }
+};
+
+let toastTimer;
+function showToast(msg, undo) { undoFn = undo || null; $('undoBtn').hidden = !undo; $('toastMsg').textContent = msg; $('toast').style.display = 'flex'; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').style.display = 'none', 5000); }
+$('undoBtn').onclick = () => { if (undoFn) undoFn(); undoFn = null; $('toast').style.display = 'none'; };
+
+// ── 4-1. 백업: 목록을 글자(JSON)로 바꿔서 복사하고, 다시 불러오기
+const backupText = () => JSON.stringify({ app: 'fixedcosts', v: 1, items });
+const bkMsg = t => $('bkMsg').textContent = t;
+$('bkCopy').onclick = async () => {
+  const t = backupText();
+  try { await navigator.clipboard.writeText(t); bkMsg(`${items.length}개 구독을 복사했어요. 옮길 곳의 '붙여넣기' 칸에 붙여넣으세요.`); }
+  catch (e) { $('bkText').value = t; $('bkText').select(); bkMsg('자동 복사가 막혀서 아래 칸에 넣어뒀어요. 칸을 길게 눌러 전체 선택 → 복사하세요.'); }
+};
+function importText(t) {
+  let d; try { d = JSON.parse(t); } catch (e) { return bkMsg('백업 내용을 읽지 못했어요. 복사한 글자 전체를 붙여넣었는지 확인해 주세요.'); }
+  const list = Array.isArray(d) ? d : (d && Array.isArray(d.items) ? d.items : null);
+  if (!list) return bkMsg('이 앱의 백업이 아닌 것 같아요.');
+  const clean = list.filter(it => it && typeof it.name === 'string' && it.name.trim()).map((it, i) => ({
+    id: typeof it.id === 'string' ? it.id.slice(0, 20) : Date.now().toString(36) + i,
+    name: it.name.trim().slice(0, 30), amount: Math.max(0, Math.round(Number(it.amount) || 0)),
+    cycle: it.cycle === 'y' ? 'y' : 'm', month: Math.min(12, Math.max(1, Number(it.month) || 1)), day: Math.min(31, Math.max(1, Number(it.day) || 1)),
+    cat: CATS[it.cat] ? it.cat : undefined, color: okColor(it.color) ? it.color : undefined,
+    card: typeof it.card === 'string' ? it.card.slice(0, 20) : '', free: !!it.free, note: typeof it.note === 'string' ? it.note.slice(0, 40) : ''
+  }));
+  if (!clean.length) return bkMsg('불러올 구독이 없어요.');
+  const prev = items;
+  items = fill(clean); render(); save(); $('bkText').value = '';
+  bkMsg(`${clean.length}개 구독을 불러왔어요.`);
+  showToast(`${clean.length}개 불러왔어요 (원래 목록은 되돌리기로 복구)`, () => { items = prev; render(); save(); bkMsg('원래 목록으로 되돌렸어요.'); });
+}
+$('bkLoad').onclick = () => { const t = $('bkText').value.trim(); if (t) importText(t); else bkMsg('먼저 백업을 붙여넣어 주세요.'); };
+$('bkFileIn').onchange = async () => { const f = $('bkFileIn').files[0]; if (f) importText(await f.text()); $('bkFileIn').value = ''; };
+
+// ── 5. 저장: 이 폰(브라우저) 안에 저장. 서버에 아무것도 보내지 않아요
+const LS_KEY = 'fixedcosts.v1';
+try { const s = JSON.parse(localStorage.getItem(LS_KEY)); if (Array.isArray(s)) items = fill(s); } catch (e) {}
+const setStatus = t => $('status').textContent = t;
+function save() {
+  try { localStorage.setItem(LS_KEY, JSON.stringify(items)); setStatus('저장됨 · 이 폰 안에만 저장돼요. 가끔 백업을 복사해 두면 안전해요.'); }
+  catch (e) { setStatus('저장하지 못했어요. 브라우저의 비공개(시크릿) 모드인지 확인해 주세요.'); }
+}
+// 백업 파일로 저장 (이 버전에서만 가능)
+$('bkFile').hidden = false;
+$('bkFile').onclick = () => {
+  const d = new Date(), name = `고정지출-백업-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.json`;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([backupText()], { type: 'application/json' }));
+  a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  bkMsg(`'${name}' 파일로 저장했어요.`);
+};
+// 인터넷 없이도 열리게 (오프라인 저장)
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+// ── 6. 화면 모드: 자동(기기 설정) → 라이트 → 다크
+// claude.ai가 <html>에 붙이는 모드 표시는 건드리지 않고, <body>에 우리 표시를 따로 붙여서 덮어씀
+const TH_KEY = 'fixedcosts.theme';
+const MODES = {
+  auto:  { label: '자동', svg: '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>' },
+  light: { label: '라이트', svg: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>' },
+  dark:  { label: '다크', svg: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>' }
+};
+let myMode = 'auto';
+try { const t = localStorage.getItem(TH_KEY); if (MODES[t]) myMode = t; } catch (e) {}
+function applyTheme() {
+  if (myMode === 'auto') delete document.body.dataset.mode; else document.body.dataset.mode = myMode;
+  const m = MODES[myMode];
+  $('themeBtn').innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">${m.svg}</svg>${m.label}`;
+}
+$('themeBtn').onclick = () => {
+  myMode = { auto: 'light', light: 'dark', dark: 'auto' }[myMode];
+  try { localStorage.setItem(TH_KEY, myMode); } catch (e) {}
+  applyTheme();
+};
+applyTheme();
+
+render();
+$('fCard').value = lastCard();
+setStatus(items.length ? '저장됨 · 이 폰 안에만 저장돼요. 가끔 백업을 복사해 두면 안전해요.' : '준비 완료 · 추가한 구독은 이 폰 안에 저장돼요');
+}
+</script>
+</body>
+</html>
